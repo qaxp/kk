@@ -8,20 +8,6 @@ permissions:
   contents: read
 
 jobs:
-  go-test:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        module: [agent, core]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: ${{ matrix.module }}/go.mod
-          cache-dependency-path: ${{ matrix.module }}/go.sum
-      - run: go test ./...
-        working-directory: ${{ matrix.module }}
-
   frontend-build:
     runs-on: ubuntu-latest
     steps:
@@ -33,5 +19,40 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
         working-directory: frontend
-      - run: npm run build:test
+      - run: npm run build:pro
         working-directory: frontend
+      - run: npm run type-check
+        working-directory: frontend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-assets
+          path: |
+            core/cmd/server/web/index.html
+            core/cmd/server/web/assets/
+          if-no-files-found: error
+
+  go-test:
+    needs: frontend-build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [agent, core]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache-dependency-path: |
+            agent/go.sum
+            core/go.sum
+      - if: matrix.module == 'core'
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-assets
+          path: core/cmd/server/web
+      - if: matrix.module == 'agent'
+        run: bash utils/vm/helper/prepare.sh
+        working-directory: agent
+      - run: go test ./...
+        working-directory: ${{ matrix.module }}
